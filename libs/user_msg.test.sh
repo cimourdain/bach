@@ -194,9 +194,9 @@ echo ""
 echo "=================================="
 echo "Test Results"
 echo "=================================="
-echo "Total tests run:    $_test_tests_run"
-echo "Tests passed:       $_test_tests_passed"
-echo "Tests failed:       $_test_tests_failed"
+echo "Total tests:  $_test_tests_run"
+echo "Passed:       $_test_tests_passed"
+echo "Failed:       $_test_tests_failed"
 echo "=================================="
 
 if [[ $_test_tests_failed -eq 0 ]]; then
