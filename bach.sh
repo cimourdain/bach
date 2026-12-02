@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# Libraries already checked for inherited functions in this process (not exported:
+# each process checks the functions it inherits, see bach::__private::drop_inherited_lib_functions)
+declare -p __BACH_CHECKED_LIBS &>/dev/null || declare -gA __BACH_CHECKED_LIBS=()
+
 if [ -z "${__BACH_CONFIG}" ]; then
     # echo "BACH Setup: declare __BACH_CONFIG." >&2
     declare -gA __BACH_CONFIG=(
@@ -243,6 +247,28 @@ bach::__private::source_lib() {
 
 
 
+# Drop the functions of a library inherited from the parent process (private)
+# The libraries `export -f` their public functions, not their private ones: a script
+# executed by another one inherits e.g. bach::log without bach::log::__private::*, and
+# the library would not be sourced (bach::log is declared). The inherited functions
+# (declared at line 0 of "environment") of the library are removed, so that it is
+# sourced again. The functions declared in this process are kept.
+# Arguments:
+#   $1 - library name
+bach::__private::drop_inherited_lib_functions() {
+    local lib_function_prefix="${__BACH_CONFIG[libs_functions_prefix]}${1}"
+    local function_name definition extdebug_was_set=0
+    shopt -q extdebug && extdebug_was_set=1
+    shopt -s extdebug
+    while read -r _ _ function_name; do
+        [[ "$function_name" == "$lib_function_prefix" || "$function_name" == "${lib_function_prefix}::"* ]] || continue
+        definition="$(declare -F "$function_name")"
+        [[ "$definition" == "${function_name} 0 environment" ]] && unset -f "$function_name"
+    done < <(declare -Fx)
+    [[ "$extdebug_was_set" == 1 ]] || shopt -u extdebug
+    return 0
+}
+
 bach() {
     local current_script_path
     current_script_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
@@ -260,13 +286,18 @@ bach() {
     local bach_func_name="${bach_lib_prefix}${requested_funcname}"
 
     shift
+    # Extract the library name from the requested function name, assuming the format is "bach::<lib-name>::<function-name>"
+    local bach_lib_name
+    bach_lib_name="${requested_funcname%%::*}"
+
+    # Once per process: functions inherited from the parent process do not count as loaded
+    if [[ -z "${__BACH_CHECKED_LIBS[$bach_lib_name]:-}" ]]; then
+        __BACH_CHECKED_LIBS[$bach_lib_name]=1
+        bach::__private::drop_inherited_lib_functions "$bach_lib_name"
+    fi
+
     if [ ! "$(type -t "${bach_func_name}")" = "function" ]; then
         # echo "Source fn ${bach_func_name}: identify its library" >&2
-        # Extract the library name from the requested function name, assuming the format is "bach::<lib-name>::<function-name>"
-        split_funcname="${requested_funcname//::/$'\n'}"
-        readarray -t funcname_array <<< "$split_funcname"
-        local bach_lib_name
-        bach_lib_name="${funcname_array[0]}"
 
         bach::__private::source_lib "${bach_lib_name}"
 
