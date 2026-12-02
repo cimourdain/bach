@@ -368,6 +368,14 @@ test_from_spec_keys() {
     bach::assert::contains "$?" "1" "Names giving the same key are refused"
 }
 
+test_from_spec_without_options() {
+    bach::assert::section "Test from_spec: specification without options"
+    local output
+    output="$(bach::parse_args::from_spec $'Usage:\n  prog notes add <text>' notes add hello 2>&1)"
+    bach::assert::contains "$?" "0" "A usage without options is parsed"
+    bach::assert::empty "$output" "No error is printed when no option is described"
+}
+
 main() {
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -400,6 +408,7 @@ main() {
     test_from_spec_help_and_version
     test_from_spec_choices
     test_from_spec_keys
+    test_from_spec_without_options
 
     bach::assert::print_test_summary
     exit $?
