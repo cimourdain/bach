@@ -306,6 +306,10 @@ bach::bash_utils::assoc_array::to_ascii user
 
 :::
 
+## Demo
+
+See the [bash_utils demo](https://github.com/cimourdain/bach/blob/main/demo/bash_utils/README.md): a runnable script showing the features of the library.
+
 ## API Reference
 
 ### bach::bash_utils::string::first_index_of_substring

@@ -646,6 +646,10 @@ Total tests:  2
 
 :::
 
+## Demo
+
+See the [assert demo](https://github.com/cimourdain/bach/blob/main/demo/assert/README.md): a runnable script showing the features of the library.
+
 ## API Reference
 
 ### bach::assert::contains

@@ -159,6 +159,10 @@ bach::user_msg --success "All tests passed"
 
 :::
 
+## Demo
+
+See the [user_msg demo](https://github.com/cimourdain/bach/blob/main/demo/user_messages/README.md): a runnable script showing the features of the library.
+
 ## API Reference
 
 ### bach::user_msg
