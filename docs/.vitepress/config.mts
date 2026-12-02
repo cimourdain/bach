@@ -10,7 +10,6 @@ const libs: { name: string; title: string }[] = [
   { name: 'user_msg', title: 'User Messages' },
   { name: 'bash_utils', title: 'Bash Utilities' },
   { name: 'assert', title: 'Tests Assertions' },
-  { name: 'docstring_helper', title: 'Docstring Helpers[WIP]' },
   { name: 'cli', title: 'CLI' },
   { name: 'term_utils', title: 'Terminal Utilities' },
 ]
