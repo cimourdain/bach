@@ -1,0 +1,49 @@
+#!/bin/bash
+# summary: Greet one or more people
+#
+# Leaf command: parses its arguments with its docopt specification and runs main.
+#   mycli greet Ada
+#   mycli greet Ada Linus --times=2 --shout --lang=fr
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../init-cmd.sh"
+
+SPEC='Greet one or more people.
+
+Usage:
+  {{CMD}} [--shout] [--times=<n>] [--lang=<lang>] <name>...
+
+Options:
+  --shout          Greet in upper case.
+  --times=<n>      Number of greetings [default: 1].
+  --lang=<lang>    Language of the greeting [default: en] [choices: en, fr, es]
+
+Arguments:
+  <name>  People to greet
+
+Version: 1.0.0
+'
+
+main() {
+    bach cli::parse "$SPEC" "$@" || exit 1
+    declare -n args="${__BACH_PARSED_ARGS[options]}"
+
+    if [[ ! "${args[times]}" =~ ^[0-9]+$ ]]; then
+        bach log --error "--times must be a number, got '${args[times]}'"
+        exit 1
+    fi
+
+    local -A hello=([en]="Hello" [fr]="Bonjour" [es]="Hola")
+    local i n name message
+    for ((i = 0; i < args["<name>,#"]; i++)); do
+        name="${args["<name>,$i"]}"
+        message="${hello[${args[lang]}]} ${name}!"
+        [[ "${args[shout]}" == "true" ]] && message="${message^^}"
+        for ((n = 0; n < args[times]; n++)); do
+            echo "$message"
+        done
+    done
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

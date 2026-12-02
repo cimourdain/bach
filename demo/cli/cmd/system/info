@@ -1,0 +1,44 @@
+#!/bin/bash
+# summary: Print information about the system
+#   mycli system info --format=json
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../init-cmd.sh"
+
+SPEC='Print information about the system.
+
+Usage:
+  {{CMD}} [--format=<format>]
+
+Options:
+  --format=<format>  Output format [default: plain] [choices: plain, json]
+
+Version: 0.1.0
+'
+
+main() {
+    bach cli::parse "$SPEC" "$@" || exit 1
+    declare -n args="${__BACH_PARSED_ARGS[options]}"
+
+    declare -A info=(
+        [hostname]="$(uname -n)"
+        [kernel]="$(uname -sr)"
+        [bash]="${BASH_VERSION}"
+        [user]="$(id -un)"
+    )
+    case "${args[format]}" in
+        plain)
+            local key
+            for key in bash hostname kernel user; do
+                printf '%-9s %s\n' "${key}:" "${info[$key]}"
+            done
+            ;;
+        json)
+            # Conversion provided by the bach bash_utils library
+            bach bash_utils::assoc_array::to_json info
+            ;;
+    esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

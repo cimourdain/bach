@@ -1,0 +1,6 @@
+#!/bin/bash
+# Constants of the notes commands (excluded from the subcommands: see CLI_EXCLUDED_FILES)
+
+# File storing the notes, one "<tag>\t<text>" line per note
+NOTES_FILE="${MYCLI_NOTES_FILE:-${TMPDIR:-/tmp}/mycli-notes.tsv}"
+NOTES_DEFAULT_TAG="misc"

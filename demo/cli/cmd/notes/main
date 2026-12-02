@@ -1,0 +1,66 @@
+#!/bin/bash
+# summary: Manage a list of notes
+#
+# Group command: routes to the scripts of this folder (add, list, clear) and to the
+# local:: functions declared below (path, count).
+#   mycli notes add "Buy milk" --tag=home
+#   mycli notes count
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../init-cmd.sh"
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/const"
+
+SPEC='Manage a list of notes.
+
+Usage:
+  {{CMD}} <command> [<args>...]
+
+Commands:
+{{COMMANDS}}
+
+Arguments:
+  <command>  Command to run [choices: {{COMMAND_CHOICES}}]
+
+Environment:
+  MYCLI_NOTES_FILE  File storing the notes (default: $TMPDIR/mycli-notes.tsv)
+
+Version: 0.2.0
+'
+
+# Local subcommands: functions named local::<name>, listed and run by cli::route.
+# They parse their own arguments with cli::parse ({{CMD}} is then "mycli notes <name>").
+
+local::path() { # summary: Print the path of the notes file
+    bach cli::parse 'Print the path of the notes file.
+
+Usage:
+  {{CMD}}
+' "$@" || return 1
+    echo "$NOTES_FILE"
+}
+
+local::count() { # summary: Count the notes, optionally of one tag
+    bach cli::parse 'Count the notes.
+
+Usage:
+  {{CMD}} [--tag=<tag>]
+
+Options:
+  --tag=<tag>  Only count the notes with this tag.
+' "$@" || return 1
+    declare -n args="${__BACH_PARSED_ARGS[options]}"
+
+    [[ -f "$NOTES_FILE" ]] || { echo 0; return 0; }
+    if [[ -n "${args[tag]}" ]]; then
+        awk -F'\t' -v tag="${args[tag]}" '$1 == tag' "$NOTES_FILE" | wc -l
+    else
+        wc -l < "$NOTES_FILE"
+    fi
+}
+
+main() {
+    bach cli::route "$SPEC" "$@"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi
