@@ -33,9 +33,9 @@ demo/
 │   ├── demo.sh
 │   └── README.md
 ├── cli/
-│   └── README.md              (Future implementation notice)
-└── docstring_helpers/
-    └── README.md              (Future implementation notice)
+│   ├── demo.sh                (Tour of the demo CLI)
+│   ├── mycli                  (Entry point of the demo CLI, commands in cmd/)
+│   └── README.md
 ```
 
 ## Constraints for Each Library Demo
@@ -73,15 +73,6 @@ demo/
 - **Usage Examples**: Code snippets showing how to use the library in your own scripts:
   - Start with a note: "For sourcing in your local context, see [README.md](../../README.md)"
   - Show example code blocks with `source bach.sh` (not the individual library path)
-
-## Future Implementation
-
-The following libraries require more complex setup and are deferred to future iterations:
-
-- **cli.sh**: Complex command-line routing system with subcommands
-- **docstring_helpers.sh**: Docstring parsing and help generation
-
-Placeholder folders with README.md files will be created for these libraries explaining they are not yet implemented.
 
 ## Execution
 

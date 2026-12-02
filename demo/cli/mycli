@@ -1,0 +1,44 @@
+#!/bin/bash
+# mycli - entry point of the demo CLI
+#
+# Routes to the commands of the cmd/ folder: `mycli notes add hello` runs
+# cmd/notes/main, which runs cmd/notes/add. Handles the options shared by all
+# the commands (--log-level).
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/init-cmd.sh"
+
+SPEC='mycli - demo of a folder based CLI built with bach.
+
+Usage:
+  {{CMD}} [--log-level=<level>] <command> [<args>...]
+
+Commands:
+{{COMMANDS}}
+
+Options:
+  --log-level=<level>  Log level of all the commands [default: warning] [choices: verbose, trace, debug, info, warning, error]
+  -h --help            Show this help (also available on every command).
+  -v --version         Show the version.
+
+Arguments:
+  <command>  Command to run [choices: {{COMMAND_CHOICES}}]
+
+Run `{{CMD}} <command> --help` for the help of a command.
+
+Version: 1.0.0
+'
+
+# Called by cli::route once the options of mycli are parsed, before the command runs
+cli::on_group_options() {
+    # Exported: the command scripts executed by the router inherit it
+    export LOG_LEVEL="${__BACH_CLI_GROUP_ARGS[log-level]}"
+    bach log --debug "mycli: log level set to ${LOG_LEVEL}"
+}
+
+main() {
+    bach cli::route "$SPEC" "$@"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

@@ -1,0 +1,48 @@
+#!/bin/bash
+# summary: List the notes
+#   mycli notes list --tag=home --format=json
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../init-cmd.sh"
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/const"
+
+SPEC='List the notes.
+
+Usage:
+  {{CMD}} [--tag=<tag>] [--format=<format>]
+
+Options:
+  --tag=<tag>        Only list the notes with this tag.
+  --format=<format>  Output format [default: plain] [choices: plain, json]
+
+Version: 0.2.0
+'
+
+main() {
+    bach cli::parse "$SPEC" "$@" || exit 1
+    declare -n args="${__BACH_PARSED_ARGS[options]}"
+
+    if [[ ! -s "$NOTES_FILE" ]]; then
+        bach user_msg --warning "No notes yet: add one with 'mycli notes add <text>'"
+        return 0
+    fi
+
+    local tag text index=0 separator=""
+    [[ "${args[format]}" == "json" ]] && echo "["
+    while IFS=$'\t' read -r tag text; do
+        [[ -n "${args[tag]}" && "$tag" != "${args[tag]}" ]] && continue
+        index=$((index + 1))
+        case "${args[format]}" in
+            plain) printf '%2d. [%s] %s\n' "$index" "$tag" "$text" ;;
+            json)
+                printf '%s  {"tag": "%s", "text": "%s"}' "$separator" "${tag//\"/\\\"}" "${text//\"/\\\"}"
+                separator=$',\n'
+                ;;
+        esac
+    done < "$NOTES_FILE"
+    [[ "${args[format]}" == "json" ]] && printf '\n]\n'
+    return 0
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

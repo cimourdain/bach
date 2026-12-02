@@ -26,9 +26,9 @@ demo/
 ├── user_messages/           # User-friendly message display
 │   ├── demo.sh
 │   └── README.md
-├── cli/                     # [Future] Command-line interface system
-│   └── README.md
-└── docstring_helpers/       # [Future] Docstring parsing and help generation
+└── cli/                     # Folder based command line client
+    ├── demo.sh
+    ├── mycli
     └── README.md
 ```
 
@@ -72,15 +72,11 @@ demo/
    - **Key Functions**: `bach::user_msg` with types (info, warning, error, success, debug)
    - **See**: [user_messages/README.md](./user_messages/README.md)
 
-### 📋 Future Implementations
-
-#### **CLI Library** (Coming Soon)
-   - Complex command-line interface system with subcommand routing
-   - See: [cli/README.md](./cli/README.md)
-
-#### **Docstring Helpers Library** (Coming Soon)
-   - Docstring parsing and help text generation
-   - See: [docstring_helpers/README.md](./docstring_helpers/README.md)
+#### 7. **CLI** - Folder Based Command Line Client
+   - **Purpose**: Command line client whose commands are scripts and folders, with docopt specifications (help, version, parsing, routing to subcommands)
+   - **Run**: `cd cli && bash demo.sh`
+   - **Key Functions**: `bach::cli::parse`, `bach::cli::route`, `bach::parse_args::from_spec`
+   - **See**: [cli/README.md](./cli/README.md)
 
 ## Quick Start
 

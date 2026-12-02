@@ -1,0 +1,31 @@
+#!/bin/bash
+# summary: Add a note
+#   mycli notes add Buy milk --tag=home
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../init-cmd.sh"
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/const"
+
+SPEC="Add a note.
+
+Usage:
+  {{CMD}} [--tag=<tag>] <text>...
+
+Options:
+  --tag=<tag>  Tag of the note [default: ${NOTES_DEFAULT_TAG}].
+
+Version: 0.2.0
+"
+
+main() {
+    bach cli::parse "$SPEC" "$@" || exit 1
+    declare -n args="${__BACH_PARSED_ARGS[options]}"
+
+    mkdir -p "$(dirname -- "$NOTES_FILE")"
+    printf '%s\t%s\n' "${args[tag]}" "${args[<text>]}" >> "$NOTES_FILE"
+    bach log --info "Note appended to ${NOTES_FILE}"
+    bach user_msg --success "Note added [${args[tag]}]: ${args[<text>]}"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

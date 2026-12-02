@@ -1,0 +1,30 @@
+#!/bin/bash
+# summary: Inspect the system (nested commands)
+#
+# Group command containing a script (info) and a nested group (env/).
+#   mycli system info
+#   mycli system env show HOME SHELL
+
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../init-cmd.sh"
+
+SPEC='Inspect the system.
+
+Usage:
+  {{CMD}} <command> [<args>...]
+
+Commands:
+{{COMMANDS}}
+
+Arguments:
+  <command>  Command to run [choices: {{COMMAND_CHOICES}}]
+
+Version: 0.1.0
+'
+
+main() {
+    bach cli::route "$SPEC" "$@"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi
