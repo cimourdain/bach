@@ -318,6 +318,10 @@ false  # This will trigger ERR trap
 
 :::
 
+## Demo
+
+See the [log demo](https://github.com/cimourdain/bach/blob/main/demo/log/README.md): a runnable script showing the features of the library.
+
 ## API Reference
 
 ### bach::log
@@ -418,4 +422,3 @@ Valid values (case-insensitive):
 
 - [assert.md](assert.md) - Test assertion library
 - [parse_args.md](parse_args.md) - Command-line argument parsing
-- [docstring_helper.md](docstring_helper.md) - Documentation generation

@@ -557,6 +557,10 @@ bach::parse_args::debug_parsed --format=ascii
 
 :::
 
+## Demo
+
+See the [parse_args demo](https://github.com/cimourdain/bach/blob/main/demo/parse_args/README.md): a runnable script showing the features of the library.
+
 ## Parsed Arguments Variables
 
 Parsing stores its results in a global associative array (default name: `__BACH_PARSED_ARGS`) referencing two other variables:
@@ -741,5 +745,4 @@ _No feature planned for the moment._
 
 ## See Also
 
-- [docstring_helper.md](docstring_helper.md) - Documentation (usage, help, version) generation
 - [log.md](log.md) - Logging, used internally by this library
