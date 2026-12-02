@@ -681,9 +681,9 @@ bach::parse_args::__private::docopt_finalize() {
     local id name pattern
     bach::parse_args::__private::docopt_leaves "$1" all_leaves
     for id in "${all_leaves[@]}"; do used["${doc_ref["n${id}.name"]}"]=1; done
-    for id in ${doc_ref[shortcuts]:-""}; do
+    for id in ${doc_ref[shortcuts]:-}; do
         doc_ref["n${id}.children"]=""
-        for name in ${doc_ref[optnames]:-""}; do
+        for name in ${doc_ref[optnames]:-}; do
             [[ -z "${used[$name]:-""}" ]] || continue
             bach::parse_args::__private::docopt_new_node option "$name"
             doc_ref["n${id}.children"]+=" ${__BACH_PARSE_ARGS_RET}"
