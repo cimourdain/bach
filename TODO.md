@@ -1,58 +1,464 @@
 # TODO
 
-## Generic
+## Generic: AI agent task plan
 
-### Architecture
+Tasks to be executed by AI agents, grouped in stories. A story holds every task required to implement one feature. Run the stories in order; inside a story, run the tasks in order unless stated otherwise. Each task is meant to fit in one agent session and one commit (Conventional Commits, see `docs/contributing/conventions.md`).
 
-Update bach.sh to handle libraries defined with a folder structure.
+### Decisions (2026-12-02)
 
-Current libraries structure:
-```
-libs/
-├── <lib1>.md
-├── <lib1>.sh
-├── <lib1>.tests.sh
-├── <lib2>.md
-├── <lib2>.sh
-├── <lib2>.tests.sh
-└── ...
-```
+- Library layout: `libs/<lib>/<lib>.sh`, `libs/<lib>/<lib>.test.sh`, `libs/<lib>/README.md`, `libs/<lib>/demo/`. The installed file keeps its name: `lib/bach/<lib>.sh`.
+- Extension: keep `.sh` (Google Shell Style Guide). Make Bash explicit: shebang in every file, minimum Bash version 4.3 (namerefs) stated and checked.
+- File modes: libraries are not executable, except `bach.sh` (also a command); test files and demo scripts are executable.
+- Agent instructions: root `AGENTS.md`, and `CLAUDE.md` containing `@AGENTS.md`.
+- No backward compatibility: bach has a single user, old download paths and old `bach.sh` copies may break.
 
-```
-libs/
-├── AGENT.md                 # Agent documentation of a library structure, code, tests and documentation to ensure consistency between libraries.
-├── README.md                # Documentation with a table containing each library name, description and link to its README.md
-├── lib1/                    # Folder holding lib1
-│   ├── main.sh              # Lib1 functions = existing <lib1>.sh
-│   ├── tests.sh              # Library tests = existing <lib1>.tests.sh
-│   └── README.md            # Library documentation = existing <lib1>.md
-├── lib2/                    # Folder holding lib2
-│   ├── main.sh              # Lib1 functions = existing <lib2>.sh
-│   ├── tests.sh              # Library tests = existing <lib2>.tests.sh
-│   └── README.md            # Library documentation = existing <lib2>.md
-```
+### Agent configuration legend
 
-I expect you to update bach.sh:
-- to handle libraries with the above structure
-- when installing a library, name the symlink with the library name: lib1/main.sh > libs/bach/lib1.sh
+| Profile | Model | Effort | Use for |
+|---|---|---|---|
+| Mechanical | Claude Haiku 5.5 | low | Fully specified edits: moves, renames, link updates |
+| Standard | Claude Sonnet 5.5 | medium | Code or documentation changes with a clear design |
+| Core | Claude Opus 5.5 | high | Core logic (`bach.sh`), test design, cross-cutting changes |
+| Research | Claude Opus 5.5 | xhigh | Investigation and design documents, with web access |
 
-### Demos in lib folders
+### Prerequisites for all stories (human)
 
-Move demos in libraries folders as follow: `demo/<LIB>/*` > `libs/<LIB>/demo/*`
- - Capabilities, exposed features, env vars etc. from the demo README must be moved to the library README so the demo readme only contains its executions instructions and details of the features showcased by the demo.sh
+- Merge the `feat/cli-library` branch (cli library, docstring_helper removal, file mode fixes of `log.sh`, `parse_args.sh`, `user_msg.test.sh`).
+- Every task starts from an up-to-date `main`, on a dedicated branch.
+- Every task ends with `make test` passing; from task T1.2 on, with `make check` passing.
 
-### AGENT instructions
+### Story 1: Validation safety net
 
-Create a root AGENT.md file with the required element to understand the project context, structure, requirements and usage (refer to .skill/ folder for technical constraints).
+Feature: one command validates the whole repository, locally and in CI, so that the next stories can be checked automatically.
 
-Ensure it states that:
-  - after every agent action on a library:
-   - Ensure updates reflect in the library tests.sh file
-   - Ensure the library README.md reflect the updates
-   - If applicable, reflect the update impact in the library demo
-  - After any update:
-    - Tests: Run ./tests.sh, all libs/<LIB>.tests.sh and libs/<LIB>/demo/demo.sh files ensure no error was raised
-    - Documentation files are up to date
+#### T1.1 Test the library loader of bach.sh
+
+- **Prerequisites**: none.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: `bach.sh` has no tests. The next stories change how it resolves library paths. Resolution order in `bach::__private::source_lib`: `__BACH_LIBS_LOCAL_CUSTOM_PATH[<lib>]`, then `<libs_local_path_default>/<lib>.sh`, then a symlink to the repository file when the current directory is a clone of bach (`git remote get-url origin` equals `__BACH_CONFIG[repo_remote_url]`), else a download from `<libs_repo_base_url_default><libs_repo_url_version_default><path in repo>`. `bach` also drops library functions inherited from a parent process (`bach::__private::drop_inherited_lib_functions`).
+- **Objective**: create `bach.test.sh` at the repository root covering the library resolution, without network access.
+- **Technical details**:
+  - Use the `assert` library, same structure as `libs/cli.test.sh` (`main` function, sections, `bach::assert::print_test_summary`).
+  - Cases: custom local path; existing file in the local folder; clone symlink creation; stale symlink replaced; download URL built by `bach::__private::build_lib_download_url` (assert the string, do not download); `__BACH_LIBS_REPO_CUSTOM_PATH`; unknown function after sourcing exits with an error; inherited function of a library is dropped and the library is sourced again (child process).
+  - Work in `mktemp -d` folders, clean them with a `trap`.
+  - Make the file executable; check that `make test` (pattern `**/*.test.sh`) runs it.
+- **Acceptance criteria**:
+  - [ ] `./bach.test.sh` passes and is listed by `make test`.
+  - [ ] No network access during the tests (no `curl` call reached).
+  - [ ] Each case fails when the corresponding branch of `source_lib` is broken (checked manually once, described in the commit message).
+
+#### T1.2 Add a `make check` target
+
+- **Prerequisites**: T1.1.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: validation is spread over `make test`, the demos (`demo/*/demo.sh`, run from their folder) and `make docs-build`. The "Expected output" blocks of `libs/*.md` are generated by `make doc:fix`; they are stale when running it changes the files.
+- **Objective**: `make check` runs every validation and fails on the first error.
+- **Technical details**:
+  - Add `scripts/run_demos.sh`: runs every `demo.sh` from its folder, with `stdin` from `/dev/null`, `TERM=xterm`, and a timeout (120 s); fails when a demo exits non zero or prints `command not found`, `unbound variable` or `syntax error`.
+  - `make check`: `make test`, `scripts/run_demos.sh`, `make doc:fix` followed by `git diff --exit-code -- libs/`, `make docs-build`.
+  - Document the target in `docs/contributing/usage.md` and in `make help`.
+- **Acceptance criteria**:
+  - [ ] `make check` passes on `main`.
+  - [ ] Introducing an error in a demo, a test or an "Expected output" block makes `make check` fail (checked manually).
+  - [ ] `docs/contributing/usage.md` documents the target.
+
+#### T1.3 Run `make check` in CI
+
+- **Prerequisites**: T1.2.
+- **Agent**: Mechanical (Claude Haiku 5.5, low).
+- **Context**: `.github/workflows/docs.yml` only builds and publishes the documentation on `main`; tests never run in CI.
+- **Objective**: run `make check` on every pull request and on pushes to `main`.
+- **Technical details**: new workflow `.github/workflows/check.yml`: `ubuntu-latest`, `actions/checkout@v4`, `actions/setup-node@v4` (Node 22, npm cache), `python3`, `TERM=xterm`, `make check`.
+- **Acceptance criteria**:
+  - [ ] The workflow runs on a pull request and passes.
+  - [ ] A failing test makes the workflow fail.
+
+### Story 2: Fast command startup
+
+Feature: commands built with bach start quickly. Baseline: `demo/cli/mycli greet Ada` takes about 2.2 s and `demo/cli/demo.sh` about 75 s, mostly system time.
+
+#### T2.1 Profile and reduce the startup cost of bach
+
+- **Prerequisites**: T1.2.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: each command script sources `bach.sh` and loads its libraries. Known cost: `bach::__private::log` runs 9 `tput` subprocesses on every call, before checking whether the message is filtered. Other subprocesses (`readlink`, `dirname`, `git remote get-url` in `source_lib`, command substitutions) may add up.
+- **Objective**: cut the startup time of a bach based command without changing behavior.
+- **Technical details**:
+  - Measure first: `time` of `demo/cli/mycli greet Ada`, and count subprocesses (`strace -f -e trace=execve -c` or `bash -x` with timestamps). Report the baseline and the result in the commit message.
+  - Fix the main causes, e.g. check the log level before computing colors, compute colors once per process, avoid subshells in hot paths.
+- **Acceptance criteria**:
+  - [ ] `demo/cli/mycli greet Ada` is at least 2 times faster than the measured baseline.
+  - [ ] Outputs and colors are unchanged (`make check` passes, "Expected output" blocks unchanged).
+
+### Story 3: Library folder layout
+
+Feature: each library lives in its own folder (`libs/<lib>/`) holding its code, tests and documentation, and `bach` installs it as `lib/bach/<lib>.sh`.
+
+#### T3.1 Make the library path in the repository configurable
+
+- **Prerequisites**: Story 1.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: `bach::__private::get_lib_path_in_current_repo` builds `<libs_repo_path_default><lib>.sh`; it is used for the download URL and for the clone symlink.
+- **Objective**: replace the hardcoded pattern with a template, without changing the current behavior.
+- **Technical details**: new `__BACH_CONFIG[libs_repo_lib_path_template]="libs/{lib}.sh"` (default = current layout); `{lib}` is replaced by the library name. Remove `libs_repo_path_default`. `__BACH_LIBS_REPO_CUSTOM_PATH` still has priority. Update `bach.test.sh` and the "Libraries versions" section of `README.md`.
+- **Acceptance criteria**:
+  - [ ] Same download URLs and symlink targets as before (tests).
+  - [ ] A test covers a custom template (e.g. `libs/{lib}/{lib}.sh`).
+
+#### T3.2 Load the libraries of the repository in tests through a helper
+
+- **Prerequisites**: T3.1.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: every `libs/*.test.sh` sets `__BACH_CONFIG["libs_local_path_default"]="${SCRIPT_DIR}"`, which only works because all libraries are side by side in `libs/`. After the move, `bach` would link them from the clone only when the current directory is inside the repository, or silently download them from GitHub `main`: tests would pass against remote code.
+- **Objective**: tests load the local libraries whatever the layout and the current directory, and never download.
+- **Technical details**:
+  - New `scripts/test_helpers.sh` with `bach_test::use_local_libs`: creates a temporary folder of symlinks `<lib>.sh` to every library file found in `libs/` (current layout `libs/<lib>.sh` and future layout `libs/<lib>/<lib>.sh`, excluding `*.test.sh`), sets `libs_local_path_default` to it, and sets `libs_repo_base_url_default` to an unreachable URL so that a download fails loudly.
+  - Use it in every test file and in the fixture of `libs/cli.test.sh`. Remove the temporary folder on exit.
+- **Acceptance criteria**:
+  - [ ] All tests pass from the repository root and from another directory (`cd /tmp && /path/to/tests.sh ...`).
+  - [ ] No test file sets `libs_local_path_default` to its own folder anymore.
+
+#### T3.3 Move the libraries into their folders
+
+- **Prerequisites**: T3.2.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: libraries: `assert`, `bash_utils`, `cli`, `log`, `parse_args`, `term_utils`, `user_msg`. Some files are missing (`assert` has no test file, `term_utils` has no documentation): move what exists.
+- **Objective**: apply the layout `libs/<lib>/<lib>.sh`, `libs/<lib>/<lib>.test.sh`, `libs/<lib>/README.md`.
+- **Technical details**:
+  - Commit 1: only `git mv` (`<lib>.md` becomes `README.md`), so that `git log --follow` keeps the history.
+  - Commit 2: set the default template to `libs/{lib}/{lib}.sh`; fix the paths in test files (`../bach.sh` becomes `../../bach.sh`, `assert.sh` location), in `tests.sh` examples and in the `Makefile` (`test-libs` pattern `libs/*/*.test.sh`).
+  - Libraries call each other only through `bach <lib>`: no change expected in their code.
+- **Acceptance criteria**:
+  - [ ] `libs/` only contains library folders (plus `README.md` from T3.6 and `.skill/` until Story 6).
+  - [ ] `make test` passes; `git log --follow libs/log/log.sh` shows the history of `libs/log.sh`.
+  - [ ] Running a demo from a clone recreates its symlinks to the new paths (stale symlinks are replaced).
+
+#### T3.4 Update the documentation tooling to the new layout
+
+- **Prerequisites**: T3.3.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: `docs/.vitepress/config.mts` maps `libs/<lib>.md` to `/libraries/<lib>` (sidebar, rewrites); `docs/scripts/update_outputs.py` reads `libs/<lib>.md` and links `libs/*.sh` into its sandbox.
+- **Objective**: the site and `make doc:fix` work with `libs/<lib>/README.md`, with unchanged published URLs.
+- **Technical details**: rewrites `libs/<lib>/README.md` to `libraries/<lib>.md`; `srcExclude` adds `libs/*/demo/**` and `libs/.skill/**`; `update_outputs.py` links `libs/*/<lib>.sh` as `lib/bach/<lib>.sh` and processes `libs/*/README.md`.
+- **Acceptance criteria**:
+  - [ ] `make docs-build` passes and `/libraries/<lib>` pages exist for every documented library.
+  - [ ] `make doc:fix` produces no diff.
+
+#### T3.5 Update the links and paths in the documentation
+
+- **Prerequisites**: T3.4.
+- **Agent**: Mechanical (Claude Haiku 5.5, low).
+- **Context**: library pages link to each other with relative links (`parse_args.md#result`, 17 links); `README.md` shows `curl` URLs and paths with `libs/<lib>.sh`; `docs/contributing/conventions.md` describes the old layout.
+- **Objective**: no link or path refers to the old layout.
+- **Technical details**: relative links become `../<lib>/README.md#anchor`; `curl` URLs become `.../libs/<lib>/<lib>.sh` (the local name stays `lib/bach/<lib>.sh`); update the "Repository layout" of the conventions page.
+- **Acceptance criteria**:
+  - [ ] `grep -rnE 'libs/[a-z_]+\.(sh|md)' --include=*.md .` returns no reference to the old layout.
+  - [ ] Links work on the built site (checked with VitePress `ignoreDeadLinks: false` on a local build).
+
+#### T3.6 Add the libraries index and generate the sidebar
+
+- **Prerequisites**: T3.5.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: the list of libraries is maintained by hand in `docs/.vitepress/config.mts`; there is no `libs/README.md`.
+- **Objective**: `libs/README.md` lists every library (name, one sentence description, link to its README), and the sidebar is built from the library folders.
+- **Technical details**: the description is the sentence following the title of each library README; `config.mts` reads `libs/*/README.md` to build the sidebar (title from the `# ` heading); the site page `/libraries` uses `libs/README.md` (replace `docs/libraries.md`); `README.md` (root) links to `libs/README.md` for the list of libraries.
+- **Acceptance criteria**:
+  - [ ] Adding a library folder with a README adds it to the sidebar without editing `config.mts`.
+  - [ ] `libs/README.md` lists all libraries; the root README links to it.
+
+### Story 4: Demos in library folders
+
+Feature: each library demo lives in `libs/<lib>/demo/`, and the library README holds the reference documentation while the demo README only explains the demo.
+
+#### T4.1 Move the demos into the library folders
+
+- **Prerequisites**: Story 3.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: demos are in `demo/<name>/` (`demo/user_messages` is the demo of `user_msg`). Their `demo.sh` source `../../bach.sh` relative to the current directory. 9 symlinks with absolute paths of another machine are committed under `demo/*/lib/bach/`. `demo/cli/init-cmd.sh` sources `${CLI_ROOT}/../../bach.sh`.
+- **Objective**: `demo/<name>/*` moved to `libs/<lib>/demo/*`, runnable from any directory.
+- **Technical details**:
+  - `git mv` (commit without content changes), `user_messages` goes to `libs/user_msg/demo/`.
+  - Delete the committed `lib/bach/` symlinks; demos store their libraries in `<demo folder>/.libs` (git ignored: `libs/*/demo/.libs/`).
+  - Source `bach.sh` from the script location (`$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../../bach.sh`), not from the current directory.
+  - Update `scripts/run_demos.sh` to find `libs/*/demo/demo.sh`.
+- **Acceptance criteria**:
+  - [ ] Every demo runs from any directory (`scripts/run_demos.sh` passes; manual run from `/tmp`).
+  - [ ] No symlink is committed (`git ls-files -s | grep ^120000` is empty).
+
+#### T4.2 Remove the `demo/` folder and update the links to the demos
+
+- **Prerequisites**: T4.1.
+- **Agent**: Mechanical (Claude Haiku 5.5, low).
+- **Context**: `demo/README.md` is an index of the demos; `demo/AGENT.md` holds the demo writing rules; each library README has a "Demo" section linking to `https://github.com/cimourdain/bach/blob/main/demo/<name>/README.md`.
+- **Objective**: no reference to the old `demo/` folder remains.
+- **Technical details**: "Demo" links point to `https://github.com/cimourdain/bach/blob/main/libs/<lib>/demo/README.md`; add a "Demo" column to `libs/README.md` and delete `demo/README.md`; move `demo/AGENT.md` to `.skill/demo/SKILL.md` with updated paths.
+- **Acceptance criteria**:
+  - [ ] The `demo/` folder no longer exists.
+  - [ ] `grep -rn 'demo/' --include=*.md .` only finds `libs/<lib>/demo/` paths.
+
+#### T4.3 Move the reference content of each demo README into its library README
+
+- **Prerequisites**: T4.2. The 7 instances are independent and can run in parallel.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: demo READMEs repeat capabilities, exposed functions and environment variables that belong to the library README.
+- **Objective**: for one library, the library README holds the reference content; the demo README only contains how to run the demo and the list of features `demo.sh` showcases.
+- **Technical details**: one task per library: `assert`, `bash_utils`, `cli`, `log`, `parse_args`, `term_utils` (create a minimal `libs/term_utils/README.md` if T7.3 is not done), `user_msg`. Merge without duplicating what the library README already says; keep its section order (see the conventions); run `make doc:fix` if examples change.
+- **Acceptance criteria**:
+  - [ ] The demo README has only "Running the Demo" and "Showcased features" content.
+  - [ ] No information was lost: each removed fact exists in the library README.
+
+### Story 5: File conventions
+
+Feature: every script states that it needs Bash, has the right file mode, and the rules are checked automatically.
+
+#### T5.1 Use one shebang form
+
+- **Prerequisites**: Story 4.
+- **Agent**: Mechanical (Claude Haiku 5.5, low).
+- **Context**: `#!/bin/bash` and `#!/usr/bin/env bash` coexist. bach needs Bash 4.3+, while `/bin/bash` is Bash 3.2 on macOS; `env bash` uses the first `bash` of the `PATH` (e.g. a Homebrew Bash 5).
+- **Objective**: every shell script of the repository starts with `#!/usr/bin/env bash`.
+- **Technical details**: libraries keep a shebang even though they are sourced (it tells editors and ShellCheck the dialect). Update the templates in `docs/contributing/conventions.md` and `.skill/`.
+- **Acceptance criteria**:
+  - [ ] `grep -rL '^#!/usr/bin/env bash' --include=*.sh .` (excluding `node_modules`) returns nothing, including extensionless scripts (`mycli`, demo commands).
+
+#### T5.2 Check the Bash version
+
+- **Prerequisites**: T5.1.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: libraries use namerefs (`local -n`, Bash 4.3) and associative arrays; on an older Bash they fail with unclear errors.
+- **Objective**: `bach.sh` fails fast with a clear message on Bash older than 4.3, and the requirement is documented.
+- **Technical details**: check `BASH_VERSINFO` when `bach.sh` is sourced; print the detected version and the required one on stderr; `return 1` when sourced, `exit 1` when executed. State "Bash 4.3+" in the root README (install section) and in each library README "Dependencies"/overview.
+- **Acceptance criteria**:
+  - [ ] A test in `bach.test.sh` simulates an old version (e.g. by overriding the check through a variable used only by tests) and asserts the message.
+  - [ ] Root README and library READMEs state the requirement.
+
+#### T5.3 Check the file conventions automatically
+
+- **Prerequisites**: T5.2.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: a non executable test file is skipped by `tests.sh` with only a warning (this hid the `user_msg` tests); libraries should not be executable (Google Shell Style Guide).
+- **Objective**: `make check` fails when a file breaks the conventions.
+- **Technical details**: new `scripts/check_conventions.sh`: shebang `#!/usr/bin/env bash` on every script; `libs/<lib>/<lib>.sh` not executable; `bach.sh`, `*.test.sh`, `demo.sh` and demo commands executable; each library folder has `<lib>.sh`, `<lib>.test.sh` and `README.md` (temporary allow-list for the gaps fixed by Story 7). Make `tests.sh` fail (not warn) on a non executable test file. Add the script to `make check`.
+- **Acceptance criteria**:
+  - [ ] `make check` fails when a library is made executable or a test file is not.
+  - [ ] The allow-list only contains the gaps listed in Story 7.
+
+### Story 6: Agent instructions
+
+Feature: any coding agent finds, in one place, the project context and the rules to follow after each change.
+
+#### T6.1 Merge the agent rule folders
+
+- **Prerequisites**: Story 5.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: `.skill/` and `libs/.skill/` hold diverging copies of the bash and documentation rules; `.skill/demo/SKILL.md` comes from T4.2.
+- **Objective**: one rules folder, `.skill/`, consistent with the new layout and conventions.
+- **Technical details**: merge `libs/.skill/*` into `.skill/` (keep the most precise rule when they differ, list the conflicts in the commit message), delete `libs/.skill/`, update paths (`libs/<lib>/...`, shebang, file modes, Bash 4.3+).
+- **Acceptance criteria**:
+  - [ ] `libs/.skill/` no longer exists; no rule contradicts `docs/contributing/conventions.md`.
+
+#### T6.2 Write AGENTS.md and CLAUDE.md
+
+- **Prerequisites**: T6.1.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: no root agent instructions exist. Requirements: project context, structure, requirements and usage, with a reference to `.skill/` for the technical rules.
+- **Objective**: a root `AGENTS.md` that lets an agent work on the repository without other instructions, and a `CLAUDE.md` loading it.
+- **Technical details**:
+  - Sections: purpose of bach; repository layout; how `bach` loads libraries; conventions summary with links to `.skill/` and `docs/contributing/conventions.md`; commands (`make test`, `make check`, `make doc:fix`, `make docs-preview`).
+  - Rules after every change of a library: update `libs/<lib>/<lib>.test.sh`, update `libs/<lib>/README.md`, and when relevant `libs/<lib>/demo/`.
+  - Rules after any change: run `make check` (tests, demos, documentation outputs, docs build, conventions) and keep the documentation up to date.
+  - `CLAUDE.md` contains only `@AGENTS.md`.
+- **Acceptance criteria**:
+  - [ ] `AGENTS.md` covers every item above and every command it cites works.
+  - [ ] A fresh agent session asked "add a function to a library" follows the rules (manual check).
+
+### Story 7: Library completeness
+
+Feature: every library has code, tests, documentation and a demo following the conventions. Can start after Story 3; the tasks are independent.
+
+#### T7.1 Convert the user_msg tests to the assert library
+
+- **Prerequisites**: Story 3.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: `user_msg.test.sh` uses its own counters and summary instead of the `assert` library (convention).
+- **Objective**: same 35 test cases, written with `bach::assert::*` and the structure of the other test files.
+- **Technical details**: file `libs/user_msg/user_msg.test.sh`; load the libraries with `bach_test::use_local_libs` (T3.2); group the cases in sections (basic messages, emojis, headers, edge cases); `user_msg` writes on stderr, capture it with `2>&1`; end with `bach::assert::print_test_summary`.
+- **Acceptance criteria**:
+  - [ ] Same number of cases, grouped in sections; the runner counts them; no custom counter remains.
+
+#### T7.2 Add tests for the assert library
+
+- **Prerequisites**: Story 3.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: `assert` has no test file, while every other library is tested with it.
+- **Objective**: `libs/assert/assert.test.sh` covers `contains`, `not_contains`, `empty`, `section` and `print_test_summary` (counters, exit status).
+- **Technical details**: test failure cases in a subshell or child process, so that the failures they record do not count in the suite itself.
+- **Acceptance criteria**:
+  - [ ] Every public function is covered, including failure output and the exit status of the summary; removed from the allow-list of T5.3.
+
+#### T7.3 Document the term_utils library
+
+- **Prerequisites**: Story 3.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: `term_utils` has code and a demo but no README, so it is missing from the site.
+- **Objective**: `libs/term_utils/README.md` following the documentation conventions (examples with generated outputs, API reference, Demo section).
+- **Technical details**: public functions: `bach::term_utils::declare_colors` (fills the `__BACH_TERM_COLORS` array used by `log`) and `bach::term_utils::colors_tput_demo`. One example per function with "With bach" and "Standalone" snippets; outputs generated with `make doc:fix` (never written by hand); link the demo (`libs/term_utils/demo/README.md`).
+- **Acceptance criteria**:
+  - [ ] The page is on the site, `make doc:fix` generated its outputs, and it is removed from the allow-list of T5.3.
+
+### Story 8: Releases with release-please
+
+Feature: bach and each library are released independently (version, tag, changelog, GitHub release) from Conventional Commits, so users can pin a version.
+
+#### T8.1 Add a version to bach.sh and annotate the library versions
+
+- **Prerequisites**: Story 3.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: every library header has a `# Version: x.y.z` line (`cli` is 2.0.0, the others 1.0.0), never updated automatically. `bach.sh` has no version. release-please updates versions in arbitrary files through its generic updater, on lines annotated `x-release-please-version`.
+- **Objective**: each released unit has one version, in a place release-please can update and users can read.
+- **Technical details**:
+  - `bach.sh`: `__BACH_VERSION="x.y.z" # x-release-please-version`, and `bach.sh --version` when executed.
+  - Libraries: annotate the header line (`# Version: x.y.z # x-release-please-version`); reset all versions to `0.1.0` (no backward compatibility, see Decisions).
+  - Document in `docs/contributing/conventions.md`: versions are never edited by hand.
+- **Acceptance criteria**:
+  - [ ] `./bach.sh --version` prints the version; a test covers it.
+  - [ ] Every library and `bach.sh` have exactly one annotated version line.
+
+#### T8.2 Configure release-please for bach and each library
+
+- **Prerequisites**: T8.1.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: release-please (manifest mode) handles monorepos: one package per folder, each with its own version, changelog and tag. The release type and the bump come from the Conventional Commits touching the package path (`fix` = patch, `feat` = minor, `!` or `BREAKING CHANGE` = major).
+- **Objective**: release-please opens one release pull request per releasable change, for the right packages.
+- **Technical details**:
+  - `release-please-config.json`: release type `simple`; package `.` (bach: `bach.sh`, root docs) with `exclude-paths: ["libs"]` and tags `v<version>`; one package per `libs/<lib>` with `component: <lib>` and tags `<lib>-v<version>`; `extra-files` pointing to the annotated version lines (T8.1); a `CHANGELOG.md` per package.
+  - `.release-please-manifest.json`: current versions (`0.1.0`).
+  - Verify each option name against the current release-please documentation before using it (manifest schema, `exclude-paths`, `include-component-in-tag`, generic `extra-files`).
+  - Check the configuration with `npx release-please release-pr --dry-run` (token with read access, see the release-please CLI documentation).
+- **Acceptance criteria**:
+  - [ ] Dry run on a `feat(log)` commit proposes only `log` (minor bump); on a `fix` touching `bach.sh`, only bach (patch bump).
+  - [ ] Tags planned: `v<version>` for bach, `<lib>-v<version>` for libraries.
+
+#### T8.3 Add the release workflow
+
+- **Prerequisites**: T8.2. Human: in the repository settings, allow GitHub Actions to create pull requests; create a token (fine-grained PAT or GitHub App) if the release pull requests must trigger the `check` workflow (T1.3), since pull requests created with `GITHUB_TOKEN` do not trigger other workflows.
+- **Agent**: Mechanical (Claude Haiku 5.5, low).
+- **Context**: CI has a docs workflow and the `check` workflow (T1.3).
+- **Objective**: pushes to `main` update the release pull requests; merging one creates the tags, the GitHub releases and the changelogs.
+- **Technical details**: `.github/workflows/release-please.yml` with `googleapis/release-please-action@v4` (config and manifest files of T8.2), `permissions: contents: write, pull-requests: write`, token from a secret when provided.
+- **Acceptance criteria**:
+  - [ ] A merged `feat(<lib>)` pull request produces a release pull request; merging it creates the `<lib>-v<version>` tag and GitHub release.
+  - [ ] The `check` workflow runs on release pull requests (when a token is configured).
+
+#### T8.4 Document the release process and the version tags
+
+- **Prerequisites**: T8.3.
+- **Agent**: Mechanical (Claude Haiku 5.5, low).
+- **Context**: the root README "Libraries versions" section documents `tags/v1.0.0/` paths that do not exist; contributors need to know how commits drive releases.
+- **Objective**: users know which tag to use for bach and for a library; contributors know how to trigger a release.
+- **Technical details**: README: tag formats, download URL of a released library (`.../refs/tags/<lib>-v<version>/libs/<lib>/<lib>.sh`), of a released bach; conventions page: commit types and scopes, which paths belong to which package, breaking changes, never edit versions or changelogs by hand.
+- **Acceptance criteria**:
+  - [ ] Every URL of the README points to an existing tag (checked with `curl -fI`).
+
+### Story 9: Custom libraries guide
+
+Feature: a user can write a library compatible with bach and use it from a local folder or a repository (fork, private repository), following one documentation page.
+
+#### T9.1 Write the "Custom libraries" contributing page
+
+- **Prerequisites**: Story 3 and Story 5 (layout and conventions stable).
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: what makes a library loadable today: file `<lib>.sh` named after the library; public functions `bach::<lib>` or `bach::<lib>::<name>` (the prefix `__BACH_CONFIG[libs_functions_prefix]` is global, it cannot differ per library); re-sourcing guard; `export -f` of the public functions; dependencies through `bach <lib>`. Ways to provide it: file in `libs_local_path_default`, or `__BACH_LIBS_LOCAL_CUSTOM_PATH[<lib>]`; remote: `__BACH_LIBS_REPO_CUSTOM_PATH` changes the path but the base URL is global, and downloads use unauthenticated `curl` (no private repository).
+- **Objective**: `docs/contributing/custom-libraries.md` explains how to write, test, document and load a custom library, and states the current limits.
+- **Technical details**:
+  - Sections: requirements of a bach compatible library (checklist), minimal example library (`hello.sh` with `bach::hello` and `bach::hello::world`), testing it with the `assert` library, loading it (local folder, custom local path), current limits for forks and private repositories (link to Story 10 once done).
+  - Add the page to the "Contributing" sidebar in `docs/.vitepress/config.mts`.
+  - Keep the example library in a fixture used by a test (e.g. in `bach.test.sh`), so the page cannot drift from the code.
+- **Acceptance criteria**:
+  - [ ] Following the page from scratch, in an empty folder, gives a working `bach hello` call (checked by the test).
+  - [ ] The page is in the sidebar and the docs build passes.
+
+### Story 10: Libraries management from a configuration file
+
+Feature: a project declares, in one configuration file, the bach version and the libraries it uses (version constraints and sources), and installs or updates them with one command.
+
+#### T10.1 Research and design the configuration file and the install workflow
+
+- **Prerequisites**: Story 8 (released versions and tags exist).
+- **Agent**: Research (Claude Opus 5.5, xhigh, with web access).
+- **Context**: today libraries are downloaded lazily on first use, from `main` or one global version (`libs_repo_url_version_default`), with one global base URL and unauthenticated `curl`. Constraints: pure Bash 4.3+, as few dependencies as possible (`curl`, `git`), works for public and private repositories. `bach <word>` treats the first word as a library name, so commands such as `bach install` need a reserved namespace or a separate entry point (`./bach.sh install`).
+- **Objective**: a design document `docs/contributing/adr/0001-libraries-management.md` comparing the options and recommending one, to be validated by the user before T10.2.
+- **Technical details**: cover at least:
+  - Existing tools and approaches: bpkg, basher, git submodules, vendoring, other language package managers' manifest + lock file model.
+  - File format: Bash-sourceable `key=value` file vs INI vs TOML/JSON/YAML (parsing cost without `jq`/`yq`); file name and location (project root, e.g. `bach.conf`).
+  - Version constraints: exact tag, branch, commit, ranges (`^1.2`, `~1.2`); resolving them from tags with `git ls-remote --tags` (no API token, works with Git credentials for private repositories) and semver sorting in Bash.
+  - Sources: default repository, fork (other GitHub repository), any Git URL, local path, private repository (Git over SSH, or HTTPS with a token from an environment variable).
+  - Lock file with resolved versions and checksums; reproducible installs; behavior of the lazy download when a configuration exists (installed or locked version only, no `main`).
+  - Commands: install, update (one or all libraries), self-update of bach, listing; where they live (`bach.sh` executed with a subcommand, or a `bach self::...` namespace); possible reuse of the `cli` library.
+  - A proposed configuration example and the list of implementation tasks, updating T10.2 to T10.6 below.
+- **Acceptance criteria**:
+  - [ ] The document compares at least 3 options per topic with pros and cons, and states one recommendation.
+  - [ ] The user validated the design (recorded in the document).
+
+#### T10.2 Parse the configuration file
+
+- **Prerequisites**: T10.1 validated. Refine this task with the T10.1 design.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: configuration format and file name defined in T10.1.
+- **Objective**: `bach` reads the project configuration (bach constraint, libraries, sources) into its configuration arrays.
+- **Technical details**: find the file (current directory, then parent directories, or an explicit path variable); validate it and report errors with the line number; no new runtime dependency.
+- **Acceptance criteria**:
+  - [ ] Tests cover valid files, each error case and the absence of a file (current behavior unchanged).
+
+#### T10.3 Resolve version constraints
+
+- **Prerequisites**: T10.2.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: tags created by release-please (`v<version>` for bach, `<lib>-v<version>` for libraries).
+- **Objective**: turn a constraint into a tag for a library or for bach.
+- **Technical details**: list the tags of the source (`git ls-remote --tags` or the method chosen in T10.1), filter by component, sort versions in Bash, apply the constraint syntax of T10.1.
+- **Acceptance criteria**:
+  - [ ] Unit tests on version sorting and constraints run without network (tag lists as fixtures); one integration test against the bach repository is skipped when offline.
+
+#### T10.4 Install and update libraries from the configuration
+
+- **Prerequisites**: T10.3.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: installed libraries go to `libs_local_path_default` as `<lib>.sh`.
+- **Objective**: one command installs every configured library at its resolved version and writes the lock file; another updates one or all libraries within their constraints.
+- **Technical details**: commands and lock file format from T10.1; installs are atomic (download to a temporary file, verify, then move); the lazy download of `bach <lib>` uses the locked version when a configuration exists.
+- **Acceptance criteria**:
+  - [ ] Install twice gives the same files and lock file; update changes only what the constraints allow; tests run against a local Git repository fixture (no network).
+
+#### T10.5 Support forks, Git URLs, local paths and private repositories
+
+- **Prerequisites**: T10.4.
+- **Agent**: Core (Claude Opus 5.5, high).
+- **Context**: sources defined in T10.1; today the base URL is global and `curl` is unauthenticated.
+- **Objective**: each library (and bach) can come from its own source, including private repositories.
+- **Technical details**: per source type: default repository, fork, Git URL (SSH/HTTPS), local path (symlink or copy, as decided); credentials only from the environment or the Git credential helper, never written in the configuration or the lock file.
+- **Acceptance criteria**:
+  - [ ] Tests cover each source type with local fixtures (bare Git repository for Git sources); no credential is printed in logs.
+
+#### T10.6 Check and update the bach version
+
+- **Prerequisites**: T10.4.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: the configuration may constrain the bach version (`__BACH_VERSION`, T8.1).
+- **Objective**: bach warns when its version does not satisfy the constraint, and can update itself within it.
+- **Technical details**: compare `__BACH_VERSION` with the constraint when the configuration is loaded (warning on stderr, no exit); self-update downloads the resolved `bach.sh` tag (T10.3) to a temporary file, checks it with `bash -n` and its `--version`, then replaces the current file atomically; record it in the lock file.
+- **Acceptance criteria**:
+  - [ ] Tests cover a satisfied and an unsatisfied constraint, and a self-update from a local fixture.
+
+#### T10.7 Document the configuration file
+
+- **Prerequisites**: T10.5, T10.6, T9.1.
+- **Agent**: Standard (Claude Sonnet 5.5, medium).
+- **Context**: install instructions in the root README describe manual `curl` downloads; the custom libraries page (T9.1) states the limits for forks and private repositories.
+- **Objective**: the README and the custom libraries page explain the configuration file, the commands and the sources.
+- **Technical details**: README "Install" and "Libraries versions" sections rewritten around the configuration file (manual `curl` download kept for `bach.sh` only); a configuration reference (every key, constraint syntax, source types, lock file); custom libraries page: loading a library from a fork, a Git URL or a private repository; examples in the "With bach" / "Standalone" format where relevant.
+- **Acceptance criteria**:
+  - [ ] Every example is executed by a test or by `make doc:fix`; the "current limits" of T9.1 are updated.
 
 ## Project documentation
 
