@@ -181,7 +181,9 @@ bach::__private::build_lib_download_url() {
 
 bach::remove_trailing_slashes() {
     local path="$1"
-    printf '%s' "$path" | sed 's:/*$::'
+    # Pure bash: no subprocess on this frequently called path
+    while [[ "$path" == */ ]]; do path="${path%/}"; done
+    printf '%s' "$path"
 }
 
 bach::__private::source_lib() {
@@ -270,14 +272,6 @@ bach::__private::drop_inherited_lib_functions() {
 }
 
 bach() {
-    local current_script_path
-    current_script_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
-    # echo "enter main bach function from $current_script_path upon call by ${BASH_SOURCE[1]}" >&2
-
-    local current_script_dir
-    current_script_dir="$(dirname -- "${current_script_path}")"
-    current_script_dir="$(bach::remove_trailing_slashes "$current_script_dir")"  # Remove trailing slashes
-
     local bach_lib_prefix
     bach_lib_prefix="${__BACH_CONFIG[libs_functions_prefix]}"
 
