@@ -205,6 +205,23 @@ test_argument_parsing() {
     bach::assert::contains "$output" "First message" "Single argument is logged as is"
 }
 
+test_colors_are_built_once() {
+    bach::assert::section "Test colors are built once"
+    local calls_file output
+    calls_file="$(mktemp)"
+
+    # Count the tput calls made by the logs that follow the first one
+    output=$(
+        bach::log "first" 2>/dev/null
+        tput() { echo call >> "$calls_file"; }
+        bach::log "second" 2>/dev/null
+        bach::log --debug "third" 2>/dev/null
+        wc -l < "$calls_file"
+    )
+    rm -f "$calls_file"
+    bach::assert::contains "calls=${output// /}" "calls=0" "tput is not called again once colors exist"
+}
+
 main() {
     # Get script directory and source required files
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -234,6 +251,7 @@ main() {
     test_empty_and_special_messages
     test_invalid_log_level
     test_argument_parsing
+    test_colors_are_built_once
 
     # Print summary and exit
     bach::assert::print_test_summary

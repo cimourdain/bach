@@ -35,7 +35,7 @@ fi
 #   0 always
 ################################################################################
 bach::term_utils::declare_colors() {
-    if [[ -z "${__BACH_TERM_COLORS}" ]]; then
+    if [[ ! -v __BACH_TERM_COLORS[reset] ]]; then
         # echo "bach::term_utils::declare_colors declare __BACH_TERM_COLORS." >&2
         # TODO: Continue using bach::term_utils::colors_tput_demo output
         declare -gA __BACH_TERM_COLORS=(

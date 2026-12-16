@@ -229,7 +229,7 @@ bach::log::__private::setup() {
     # printf -v fmtStr '[%s]=%%q\\n' "${!__BACH_LOG_CONFIG[@]}";printf "$fmtStr" "${__BACH_LOG_CONFIG[@]}"
 
 
-    if [[ -z "${__BACH_LOG_COLORS}" ]]; then
+    if [[ ! -v __BACH_LOG_COLORS[info] ]]; then
         # echo"bach::log::__private::setup declare __BACH_LOG_COLORS." >&2
         bach term_utils::declare_colors
 
